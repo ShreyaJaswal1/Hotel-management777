@@ -1,0 +1,341 @@
+#include <iostream>
+#include <vector>
+#include <string>
+#include <fstream>
+#include <iomanip>
+#include <limits>
+#include <algorithm> 
+
+using namespace std;
+
+class Room {
+private:
+    int roomNo;
+    string type;
+    double pricePerNight;
+    bool isAvailable;
+
+public:
+    Room() : roomNo(0), type("Unknown"), pricePerNight(0.0), isAvailable(true) {}
+    Room(int rn, string t, double p, bool av = true)
+        : roomNo(rn), type(move(t)), pricePerNight(p), isAvailable(av) {}
+
+    int getRoomNo() const { return roomNo; }
+    string getType() const { return type; }
+    double getPrice() const { return pricePerNight; }
+    bool available() const { return isAvailable; }
+
+    void setAvailability(bool v) { isAvailable = v; }
+
+    string serialize() const {
+        return to_string(roomNo) + "|" + type + "|" +
+               to_string(pricePerNight) + "|" + (isAvailable ? "1" : "0");
+    }
+
+    static Room deserialize(const string &line) {
+        int rn = 0; string t; double p = 0; int av = 1;
+        size_t i = 0, j;
+        j = line.find('|', i);
+        rn = stoi(line.substr(i, j - i));
+        i = j + 1;
+        j = line.find('|', i);
+        t = line.substr(i, j - i);
+        i = j + 1;
+        j = line.find('|', i);
+        p = stod(line.substr(i, j - i));
+        i = j + 1;
+        av = stoi(line.substr(i));
+        return Room(rn, t, p, av == 1);
+    }
+
+    void display() const {
+        cout << left << setw(8) << roomNo
+             << left << setw(12) << type
+             << left << setw(10) << fixed << setprecision(2) << pricePerNight
+             << left << setw(12) << (isAvailable ? "Available" : "Booked")
+             << '\n';
+    }
+};
+
+// ------------------ Customer Class ------------------
+class Customer {
+private:
+    int custID;
+    string name;
+    string phone;
+    int roomNo;
+    int days;
+
+public:
+    Customer() : custID(0), name(""), phone(""), roomNo(0), days(0) {}
+    Customer(int id, string nm, string ph, int rn, int d)
+        : custID(id), name(move(nm)), phone(move(ph)), roomNo(rn), days(d) {}
+
+    int getID() const { return custID; }
+    string getName() const { return name; }
+    string getPhone() const { return phone; }
+    int getRoomNo() const { return roomNo; }
+    int getDays() const { return days; }
+
+    string serialize() const {
+        return to_string(custID) + "|" + name + "|" + phone + "|" +
+               to_string(roomNo) + "|" + to_string(days);
+    }
+
+    static Customer deserialize(const string &line) {
+        int id = 0, rn = 0, d = 0;
+        string nm, ph;
+        size_t i = 0, j;
+        j = line.find('|', i);
+        id = stoi(line.substr(i, j - i));
+        i = j + 1;
+        j = line.find('|', i);
+        nm = line.substr(i, j - i);
+        i = j + 1;
+        j = line.find('|', i);
+        ph = line.substr(i, j - i);
+        i = j + 1;
+        j = line.find('|', i);
+        rn = stoi(line.substr(i, j - i));
+        i = j + 1;
+        d = stoi(line.substr(i));
+        return Customer(id, nm, ph, rn, d);
+    }
+
+    void display() const {
+        cout << left << setw(6) << custID
+             << left << setw(18) << name
+             << left << setw(14) << phone
+             << left << setw(8) << roomNo
+             << left << setw(6) << days
+             << '\n';
+    }
+};
+
+// ------------------ Hotel Class ------------------
+class Hotel {
+private:
+    vector<Room> rooms;
+    vector<Customer> customers;
+    int nextCustomerID = 1;
+
+    const string roomsFile = "rooms.txt";
+    const string customersFile = "customers.txt";
+
+public:
+    Hotel() {
+        loadData();
+
+        if (rooms.empty()) {
+            seedDefaultRooms();
+            saveRooms();
+        }
+
+        for (const auto &c : customers) {
+            if (c.getID() >= nextCustomerID) nextCustomerID = c.getID() + 1;
+        }
+    }
+
+    ~Hotel() {
+        saveData();
+    }
+
+    void seedDefaultRooms() {
+        rooms.push_back(Room(101, "Single", 100.0));
+        rooms.push_back(Room(102, "Single", 100.0));
+        rooms.push_back(Room(201, "Double", 180.0));
+        rooms.push_back(Room(202, "Double", 180.0));
+        rooms.push_back(Room(301, "Suite", 350.0));
+    }
+
+    void displayAllRooms() const {
+        cout << "\nRooms List:\n";
+        cout << left << setw(8) << "RoomNo" << setw(12) << "Type"
+             << setw(10) << "Price" << setw(12) << "Status" << '\n';
+        cout << string(42, '-') << '\n';
+        for (const auto &r : rooms) r.display();
+    }
+
+    void displayCustomers() const {
+        cout << "\nCustomers List:\n";
+        cout << left << setw(6) << "ID" << setw(18) << "Name"
+             << setw(14) << "Phone" << setw(8) << "Room" << setw(6) << "Days" << '\n';
+        cout << string(52, '-') << '\n';
+        for (const auto &c : customers) c.display();
+    }
+
+    Room* findRoom(int roomNo) {
+        for (auto &r : rooms)
+            if (r.getRoomNo() == roomNo) return &r;
+        return nullptr;
+    }
+
+    Customer* findCustomerByID(int id) {
+        for (auto &c : customers)
+            if (c.getID() == id) return &c;
+        return nullptr;
+    }
+
+    bool bookRoom(const string &name, const string &phone, int roomNo, int days) {
+        Room* r = findRoom(roomNo);
+        if (!r || !r->available()) return false;
+
+        r->setAvailability(false);
+        customers.emplace_back(nextCustomerID++, name, phone, roomNo, days);
+        saveData();
+        return true;
+    }
+
+    bool checkOut(int custID) {
+        Customer* c = findCustomerByID(custID);
+        if (!c) return false;
+
+        Room* r = findRoom(c->getRoomNo());
+        if (r) r->setAvailability(true);
+
+        double price = r ? r->getPrice() : 0.0;
+        double total = price * c->getDays();
+
+        cout << "\n--- Bill ---\n";
+        cout << "Customer: " << c->getName()
+             << "\nRoom No: " << c->getRoomNo()
+             << "\nPrice per night: " << fixed << setprecision(2) << price
+             << "\nDays: " << c->getDays()
+             << "\nTotal: " << total << "\n";
+
+        customers.erase(remove_if(customers.begin(), customers.end(),
+                                  [custID](const Customer &x) { return x.getID() == custID; }),
+                        customers.end());
+        saveData();
+        return true;
+    }
+
+    Customer* searchCustomerByName(const string &name) {
+        for (auto &c : customers)
+            if (c.getName() == name) return &c;
+        return nullptr;
+    }
+
+    void saveRooms() const {
+        ofstream ofs(roomsFile);
+        for (const auto &r : rooms)
+            ofs << r.serialize() << '\n';
+    }
+
+    void saveCustomers() const {
+        ofstream ofs(customersFile);
+        for (const auto &c : customers)
+            ofs << c.serialize() << '\n';
+    }
+
+    void saveData() const {
+        saveRooms();
+        saveCustomers();
+    }
+
+    void loadData() {
+        rooms.clear();
+        customers.clear();
+
+        ifstream ifs(roomsFile);
+        if (ifs) {
+            string line;
+            while (getline(ifs, line)) {
+                if (!line.empty())
+                    rooms.push_back(Room::deserialize(line));
+            }
+        }
+
+        ifstream ifc(customersFile);
+        if (ifc) {
+            string line;
+            while (getline(ifc, line)) {
+                if (!line.empty())
+                    customers.push_back(Customer::deserialize(line));
+            }
+        }
+    }
+
+    void saveAll() {
+        saveData();
+        cout << "Data saved.\n";
+    }
+
+    void handleChoice(int choice) {
+        if (choice == 1) {
+            displayAllRooms();
+        } else if (choice == 2) {
+            displayCustomers();
+        } else if (choice == 3) {
+            cin.ignore(numeric_limits<streamsize>::max(), '\n');
+            string name, phone;
+            int roomNo, days;
+            cout << "Enter customer name: ";
+            getline(cin, name);
+            cout << "Enter phone: ";
+            getline(cin, phone);
+            cout << "Enter room number to book: ";
+            cin >> roomNo;
+            cout << "Enter number of days: ";
+            cin >> days;
+            if (bookRoom(name, phone, roomNo, days))
+                cout << "Booking successful.\n";
+            else
+                cout << "Booking failed (room may not exist or is already booked).\n";
+        } else if (choice == 4) {
+            int id;
+            cout << "Enter customer ID for checkout: ";
+            cin >> id;
+            if (!checkOut(id))
+                cout << "Checkout failed (customer not found).\n";
+        } else if (choice == 5) {
+            cin.ignore(numeric_limits<streamsize>::max(), '\n');
+            string name;
+            cout << "Enter customer name to search: ";
+            getline(cin, name);
+            Customer* c = searchCustomerByName(name);
+            if (c) {
+                cout << "Found:\n";
+                c->display();
+            } else {
+                cout << "Customer not found.\n";
+            }
+        } else if (choice == 6) {
+            saveAll();
+        } else {
+            cout << "Invalid choice.\n";
+        }
+    }
+
+    void runConsole() {
+        int choice = 0;
+        while (true) {
+            cout << "\n--- Hotel Management System ---\n";
+            cout << "1. Display all rooms\n";
+            cout << "2. Display customers\n";
+            cout << "3. Book room (Check-in)\n";
+            cout << "4. Check-out\n";
+            cout << "5. Search customer by name\n";
+            cout << "6. Save data\n";
+            cout << "0. Exit\n";
+            cout << "Enter choice: ";
+            if (!(cin >> choice)) {
+                cin.clear();
+                cin.ignore(numeric_limits<streamsize>::max(), '\n');
+                cout << "Invalid input. Try again.\n";
+                continue;
+            }
+            if (choice == 0) {
+                cout << "Exiting. Goodbye!\n";
+                break;
+            }
+            handleChoice(choice);
+        }
+    }
+};
+
+int main() {
+    Hotel h;
+    h.runConsole();
+    return 0;
+}
